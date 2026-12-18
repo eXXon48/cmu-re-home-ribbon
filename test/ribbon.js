@@ -165,15 +165,18 @@ test("focus survives a remount", function () {
   assert.strictEqual(focused(h2), "ENTERTAINMENT");
 });
 
-test("tap: a side card moves to the centre, the centre card opens", function () {
+test("tap: a side card rolls to the centre, then opens; the centre card opens at once", function () {
   var L = load(), h = host();
   L.impl.mount(h.ctx);
   var r = rib(h), side = at(h, L.left(-2));   // slot -2: Applications
-  r.on.mousedown({ target: side.children[1] }); r.on.mouseup({ target: side.children[1] }); L.settle();
+  L.clock.hold = true;
+  r.on.mousedown({ target: side.children[1] }); r.on.mouseup({ target: side.children[1] });
   assert.strictEqual(focused(h), "APPLICATIONS");
-  assert.deepStrictEqual(h.opened, []);
-  r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
+  assert.deepStrictEqual(h.opened, [], "not before the card is in the centre");
+  L.clock.hold = false; L.settle();
   assert.deepStrictEqual(h.opened, ["applications"]);
+  r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
+  assert.deepStrictEqual(h.opened, ["applications", "applications"]);
   r.on.mousedown({ target: cards(h)[1] }); r.on.mouseup({ target: cards(h)[2] });   // slid off: nothing
   assert.strictEqual(focused(h), "APPLICATIONS");
 });

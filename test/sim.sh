@@ -124,8 +124,10 @@ J 'mouse("mousedown", 400, 232); mouse("mousemove", 300, 232); mouse("mousemove"
 check drag_moves_one_card "$(J 'foc()')" "$(( (foc_now + 1) % 5 ))"
 check drag_does_not_open "$(J 'framework.getCurrCtxtId()')" HomeScreen
 K 78
-# a tap on a side card focuses it
-J 'mouse("mousedown", 590, 232); mouse("mouseup", 590, 232); 0' >/dev/null; sleep 0.5
+# a tap on a side card rolls it to the centre, then opens it
+check tap_side_stays_first "$(J 'mouse("mousedown", 590, 232); mouse("mouseup", 590, 232); framework.getCurrCtxtId()')" HomeScreen
+until_js 'framework.getCurrCtxtId() !== "HomeScreen"' 10 && pass tap_side_then_opens || fail tap_side_then_opens "still on Home"
+home || fail home_again "the ribbon did not come back"
 check tap_side_focuses "$(J 'foc()')" "$(( (foc_now + 1) % 5 ))"
 
 # an unavailable widget: its card shows no line after Home is built again

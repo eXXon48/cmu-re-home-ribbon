@@ -292,7 +292,12 @@
         if (dr && dr.moved) { v.down = null; paint(v, true); return; }
         if (!c || c !== v.down) return;
         v.down = null;
-        if (c.d === 0) v.ctx.coins[focus].open(); else move(c.d);
+        if (c.d === 0) { v.ctx.coins[focus].open(); return; }
+        // a side card rolls to the centre, then opens
+        clearTimeout(v.openT);
+        move(c.d);
+        var f = focus;
+        v.openT = setTimeout(function () { if (view === v) v.ctx.coins[f].open(); }, STEP_MS + 100);
       };
       v.root.addEventListener("mousedown", v.onDown, false);
       v.root.addEventListener("mousemove", v.onMove, false);
@@ -314,6 +319,7 @@
       view = null;
       if (!v) return;
       stop(v);
+      clearTimeout(v.openT);
       for (i = 0; i < v.widgets.length; i++) if (v.widgets[i]) { v.widgets[i].handle.hide(); v.widgets[i].handle.unmount(); }
       v.widgets = [];
       v.root.removeEventListener("mousedown", v.onDown, false);
