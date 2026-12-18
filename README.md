@@ -1,0 +1,39 @@
+# cmu-re-home-ribbon
+
+A Home screen layout for the Mazda Connect CMU150 head unit with the Revised skin. The five
+main-menu entries become cards in a horizontal wrap-around ribbon: the focused card sits in the
+centre at full size with the accent frame, its neighbours are smaller and dimmer, and page dots
+show where you are.
+
+Requires the Revised skin with `revised-home` 2 or later. Only one Home layout can be installed at
+a time; removing it brings the drum back.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Knob turn, tilt left or right | Move the focus to the previous or next card (wraps around) |
+| Knob press | Open the focused entry |
+| Tilt up | Move the focus to the status bar |
+| Tap a side card | Bring it to the centre |
+| Tap the centre card | Open it |
+
+## Live data on the cards
+
+Each card can show a Home widget of its entry: the first installed widget whose `coin` matches the
+card and that supports the `line` shape. The centre card and its two neighbours show it; a widget
+that reports itself unavailable is hidden and the card shows only its icon and name.
+
+## Development
+
+- Unit tests: `node test/ribbon.js`
+- Preview check (local, needs the stock baseline and a built Revised skin project):
+  `REVISED_SKIN=<skin project> sh test/sim.sh`. It installs the line test widgets from
+  `test/widgets` and this layout into the SDK preview, drives Home with knob keys and taps, and
+  saves a screenshot to `.revised/ribbon.png`.
+
+Icons: [Tabler Icons](https://tabler.io/icons) (MIT).
+
+## License
+
+PolyForm Shield 1.0.0, see [LICENSE](LICENSE).

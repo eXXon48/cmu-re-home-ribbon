@@ -1,0 +1,12 @@
+name: cmu-re-home-ribbon
+version: 0.1.0
+targetCMU: "74.00.324A"
+category: Skins
+description: "Home screen as a horizontal ribbon of cards"
+provides: "revised-home-layout"
+conflicts: "revised-home-layout"
+depends: "revised-home (>= 2)"
+layout:
+  id: ribbon
+  title: "Card ribbon"
+  main: ui/ribbon.js

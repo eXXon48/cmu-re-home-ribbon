@@ -1,0 +1,21 @@
+name: cmu-re-test-line-widgets
+version: 0.1.0
+targetCMU: "74.00.324A"
+category: Apps
+depends: "revised-home (>= 2)"
+home:
+  - id: music
+    title: "Test music"
+    coin: entertainment
+    sizes: [line, small, wide]
+    main: ui/home.js
+  - id: phone
+    title: "Test phone"
+    coin: communication
+    sizes: [line, small]
+    main: ui/home.js
+  - id: route
+    title: "Test route"
+    coin: navigation
+    sizes: [line, wide]
+    main: ui/home.js
