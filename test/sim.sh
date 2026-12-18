@@ -26,20 +26,20 @@ store() { inbox node /opt/revised/preview/wsclient.js 2777 "{\"control\":\"store
 
 # page helpers, defined again before every expression (a restarted HMI forgets them)
 P='var R = document.querySelector(".MainMenuCtrlLayoutRoot"), rib = R && R.firstChild;
-function cards() { return rib ? Array.prototype.slice.call(rib.childNodes, 0, 7) : []; }
+function cards() { return rib ? Array.prototype.slice.call(rib.childNodes, 0, 9) : []; }
 /* the focused entry = the dot whose colour differs from the others */
 function foc() {
-  var d = rib ? rib.childNodes[7].childNodes : [], c = [], i;
+  var d = rib ? rib.childNodes[9].childNodes : [], c = [], i;
   for (i = 0; i < d.length; i++) c.push(getComputedStyle(d[i], null).backgroundColor);
   for (i = 0; i < c.length; i++) if (c[i] !== c[(i + 1) % c.length] && c[i] !== c[(i + 2) % c.length]) return i;
   return -1;
 }
-/* the visible cards left to right; entry i sits at index 2 + its distance from the focus */
+/* the visible cards left to right (seven: three per side); entry i sits at index 3 + its distance from the focus */
 function vis() {
   return cards().filter(function (c) { return parseFloat(c.style.opacity) > 0; })
     .sort(function (a, b) { return parseInt(a.style.left, 10) - parseInt(b.style.left, 10); });
 }
-function slotOf(i) { var d = ((i - foc()) % 5 + 5) % 5; return 2 + (d > 2 ? d - 5 : d); }
+function slotOf(i) { var d = ((i - foc()) % 5 + 5) % 5; return 3 + (d > 2 ? d - 5 : d); }
 function card(i) { return vis()[slotOf(i)]; }
 function txt(i) { var c = card(i); return c ? c.textContent : ""; }
 function key(k) {
@@ -90,7 +90,7 @@ trap '(cd "$skin" && "$sdk" preview down >/dev/null 2>&1) || true' EXIT
 install_usb test/widgets/dist/cmu-re-test-line-widgets-0.1.0.rvp cmu-re-test-line-widgets
 install_usb "dist/cmu-re-home-ribbon-$ver.rvp" cmu-re-home-ribbon
 restart_hmi
-until_js '!!rib && cards().length === 7' 20 || die "the ribbon did not mount"
+until_js '!!rib && cards().length === 9 && vis().length === 7' 20 || die "the ribbon did not mount"
 pass ribbon_mounts
 
 check focus_starts_on_communication "$(J 'foc()')" 2
@@ -119,6 +119,11 @@ J 'mouse("mousedown", 400, 232); mouse("mouseup", 400, 232); 0' >/dev/null
 until_js 'framework.getCurrCtxtId() !== "HomeScreen"' 10 && pass tap_opens_focused || fail tap_opens_focused "still on Home"
 home || fail home_again "the ribbon did not come back"
 check focus_kept_after_app "$(J 'foc()')" "$foc_now"
+# a finger drag 180 px to the left moves one card on; a drag never opens
+J 'mouse("mousedown", 400, 232); mouse("mousemove", 300, 232); mouse("mousemove", 220, 232); mouse("mouseup", 220, 232); 0' >/dev/null; sleep 0.8
+check drag_moves_one_card "$(J 'foc()')" "$(( (foc_now + 1) % 5 ))"
+check drag_does_not_open "$(J 'framework.getCurrCtxtId()')" HomeScreen
+K 78
 # a tap on a side card focuses it
 J 'mouse("mousedown", 590, 232); mouse("mouseup", 590, 232); 0' >/dev/null; sleep 0.5
 check tap_side_focuses "$(J 'foc()')" "$(( (foc_now + 1) % 5 ))"

@@ -10,16 +10,27 @@ function el(tag) {
     appendChild: function (c) { this.children.push(c); c.parentNode = this; return c; },
     removeChild: function (c) { this.children.splice(this.children.indexOf(c), 1); c.parentNode = null; },
     addEventListener: function (t, fn) { this.on[t] = fn; },
-    removeEventListener: function (t) { delete this.on[t]; } };
+    removeEventListener: function (t) { delete this.on[t]; },
+    getContext: function () { return g2d; } };
 }
+// a 2D context that records the styles it is given
+var paints = [];
+var g2d = new Proxy({}, {
+  get: function (o, k) { return k in o ? o[k] : function () {}; },
+  set: function (o, k, val) { o[k] = val; paints.push(k + "=" + val); return true; }
+});
 
 var PAL = { accent: "#123456", accentDark: "#000001", accentLight: "#000002", accentDeep: "#000003", focus: "#00AA00", glow: "#005500" };
 var IDS = ["applications", "entertainment", "communication", "navigation", "settings"];
 
 // load the layout; returns the registered impl and the "home" listener
 function load() {
-  var reg = {}, homeFns = [];
+  var reg = {}, homeFns = [], clock = { now: 0, held: [] };
+  // timers queue; a key or tap runs them to the end unless the clock is held (then L.tick runs them)
   var ctx = {
+    Date: { now: function () { return clock.now; } },
+    setTimeout: function (fn, ms) { clock.held.push([fn, ms]); return 1; },
+    clearTimeout: function () { clock.held = []; },
     document: { createElement: el },
     RevisedHMI: { layout: function (k, impl) { reg[k] = impl; }, on: function (n, fn) { if (n === "home") homeFns.push(fn); } },
     module: {}
@@ -29,7 +40,13 @@ function load() {
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "ui", "ribbon.js"), "utf8"), ctx);
   var impl = reg["cmu-re-home-ribbon/ribbon"];
   assert.ok(impl, "layout registered under its key");
-  return { impl: impl, home: function () { homeFns.forEach(function (f) { f({}); }); }, place: ctx.module.exports.place };
+  function tick() { var q = clock.held; clock.held = []; q.forEach(function (x) { clock.now += x[1]; x[0](); }); }
+  function settle(r) { while (!clock.hold && clock.held.length) tick(); return r; }
+  var wrapped = { mount: impl.mount, unmount: impl.unmount, key: function (ev) { return settle(impl.key(ev)); } };
+  var X = ctx.module.exports;
+  return { impl: wrapped, project: X.project, place: X.place, clock: clock, tick: tick, settle: settle,
+    left: function (u) { var q = X.project(X.place(u)); return Math.round((q.xl + q.xr) / 2 - 235 / 2) + "px"; },
+    home: function () { homeFns.forEach(function (f) { f({}); }); }, };
 }
 
 // a host: five coins, widgets with a "line" shape, mounts recorded
@@ -52,7 +69,7 @@ function host(widgets) {
 }
 // ribbon root: seven cards, then the dot row
 function rib(h) { return h.root.children[0]; }
-function cards(h) { return rib(h).children.slice(0, 7); }
+function cards(h) { return rib(h).children.slice(0, 9); }
 function title(c) { return c.children[1].children[0].textContent; }
 function at(h, x) { return cards(h).filter(function (c) { return c.style.left === x; })[0]; }
 function focused(h) { var c = cards(h).filter(function (c) { return c.style.opacity === 1; }); return c.length === 1 ? title(c[0]) : "?"; }
@@ -64,26 +81,37 @@ function shown(h) {   // visible titles left to right
 var tests = [];
 function test(name, fn) { tests.push([name, fn]); }
 
-test("demo formulas", function () {
-  var p = load().place;
-  assert.strictEqual(JSON.stringify(p(0)), JSON.stringify({ x: 400, scale: 1, opacity: 1, z: 10, lines: true }));
-  var a = p(1), b = p(2), c = p(-3);
-  assert.strictEqual(a.x, 584); assert.strictEqual(a.scale, 0.75); assert.strictEqual(a.opacity, 0.65); assert.strictEqual(a.lines, true);
-  assert.strictEqual(b.x, 736); assert.strictEqual(b.scale, 0.55); assert.strictEqual(b.opacity, 0.3); assert.strictEqual(b.lines, false);
-  assert.strictEqual(c.x, -104); assert.strictEqual(c.scale, 0.55); assert.strictEqual(c.opacity, 0);
+test("slot geometry: three turned cards per side in perspective, the outer slot hidden", function () {
+  var X = load(), p = function (u) { return X.place(u); };
+  var c = p(0), q = projectOf(c);
+  assert.strictEqual(c.x, 400); assert.strictEqual(c.angle, 0); assert.strictEqual(c.opacity, 1); assert.strictEqual(c.lines, true);
+  assert.strictEqual(Math.round(q.xl), 283); assert.strictEqual(Math.round(q.xr), 518); assert.strictEqual(Math.round(q.hl), 294);
+  var w = [0, 1, 2, 3].map(function (d) { var r = projectOf(p(d)); return r.xr - r.xl; });
+  for (var d = 1; d < 4; d++) assert.ok(w[d] < w[d - 1], "narrower further out: " + w);
+  var r1 = projectOf(p(1)), l1 = projectOf(p(-1));
+  assert.ok(r1.hr > r1.hl, "a right card's outer (right) edge is taller");
+  assert.ok(l1.hl > l1.hr, "a left card's outer (left) edge is taller");
+  var prev = projectOf(p(0));
+  for (d = 1; d < 4; d++) { var cur = projectOf(p(d)); assert.ok(cur.xl > prev.xr, "slot " + d + " does not overlap the one inside it"); prev = cur; }
+  assert.strictEqual(p(-4).opacity, 0);
+  assert.ok(p(2).lines === false && p(1).lines === true);
+  var h = p(0.5);   // in between: interpolated
+  assert.ok(h.x > 400 && h.x < 596 && h.angle > 0 && h.angle < 50);
 });
+function projectOf(pl) { return load().project(pl); }
 
-test("mount: seven cards, Communication in the centre with the palette frame", function () {
+test("mount: nine cards, seven shown, Communication in the centre with the palette frame", function () {
   var L = load(), h = host();
   L.impl.mount(h.ctx);
-  assert.strictEqual(cards(h).length, 7);
+  assert.strictEqual(cards(h).length, 9);
   assert.strictEqual(focused(h), "COMMUNICATION");
-  assert.deepStrictEqual(shown(h), ["APPLICATIONS", "ENTERTAINMENT", "COMMUNICATION", "NAVIGATION", "SETTINGS"]);
+  assert.deepStrictEqual(shown(h), ["SETTINGS", "APPLICATIONS", "ENTERTAINMENT", "COMMUNICATION", "NAVIGATION", "SETTINGS", "APPLICATIONS"]);
   var c = at(h, "283px");   // 400 - 235 / 2
-  assert.strictEqual(c.style.borderColor, "#00AA00");
-  assert.ok(c.style.boxShadow.indexOf("#005500") >= 0);
+  assert.strictEqual(c.style.color, "#FFFFFF");
+  assert.ok(paints.indexOf("strokeStyle=#00AA00") >= 0, "the centre face framed in the focus colour");
+  assert.ok(paints.indexOf("shadowColor=#005500") >= 0, "and lit by the glow");
   assert.ok(c.children[0].innerHTML.indexOf("<svg") === 0, "glyph icon");
-  assert.strictEqual(rib(h).children[7].children[2].style.background, "#00AA00");   // dot 2
+  assert.strictEqual(rib(h).children[9].children[2].style.background, "#00AA00");   // dot 2
 });
 
 test("knob and tilt move with wrap, press opens the focused coin", function () {
@@ -91,7 +119,7 @@ test("knob and tilt move with wrap, press opens the focused coin", function () {
   L.impl.mount(h.ctx);
   assert.strictEqual(L.impl.key("cw"), true);
   assert.strictEqual(focused(h), "NAVIGATION");
-  assert.deepStrictEqual(shown(h), ["ENTERTAINMENT", "COMMUNICATION", "NAVIGATION", "SETTINGS", "APPLICATIONS"]);
+  assert.deepStrictEqual(shown(h), ["APPLICATIONS", "ENTERTAINMENT", "COMMUNICATION", "NAVIGATION", "SETTINGS", "APPLICATIONS", "ENTERTAINMENT"]);
   L.impl.key("rightStart"); L.impl.key("right");
   assert.strictEqual(focused(h), "SETTINGS");
   L.impl.key("cw");
@@ -106,18 +134,26 @@ test("knob and tilt move with wrap, press opens the focused coin", function () {
   assert.strictEqual(L.impl.key("goBack"), false);
 });
 
-test("a step animates six cards; the one that changes ends jumps", function () {
+test("a step animates eight cards by timer; the one that changes ends jumps", function () {
   var L = load(), h = host();
   L.impl.mount(h.ctx);
-  var first = at(h, "-221px");   // slot -3: 400 - 3 * 200 * 0.84 - 117.5, rounded
-  assert.ok(first, "a card at slot -3");
+  var first = at(h, L.left(-4));
+  assert.ok(first, "a card at slot -4");
+  var centre = at(h, "283px");
+  L.clock.hold = true;
   L.impl.key("cw");
-  assert.strictEqual(first.style.OTransition, "none");
-  assert.strictEqual(first.style.left, Math.round(400 + 504 - 117.5) + "px");
+  assert.strictEqual(first.style.left, L.left(4), "jumped at once");
   assert.strictEqual(first.style.opacity, 0);
-  var moved = cards(h).filter(function (c) { return c.style.OTransition.indexOf("250ms") >= 0; });
-  assert.strictEqual(moved.length, 6);
+  assert.strictEqual(centre.style.left, "283px", "a moving card starts where it was");
+  assert.ok(!centre.style.OTransition, "no CSS transition");
+  for (var i = 0; i < 12; i++) L.tick();   // part way: in between
+  var x = parseInt(centre.style.left, 10);
+  assert.ok(x < 283 && x > parseInt(L.left(-1), 10), "in between: " + x);
+  for (i = 0; i < 40; i++) L.tick();
+  assert.strictEqual(centre.style.left, L.left(-1));
+  assert.strictEqual(L.clock.held.length, 0, "the timer stops when the step ends");
 });
+
 
 test("focus survives a remount", function () {
   var L = load(), h = host();
@@ -132,14 +168,34 @@ test("focus survives a remount", function () {
 test("tap: a side card moves to the centre, the centre card opens", function () {
   var L = load(), h = host();
   L.impl.mount(h.ctx);
-  var r = rib(h), side = at(h, Math.round(400 - 336 - 117.5) + "px");   // slot -2: Applications
-  r.on.mousedown({ target: side.children[1] }); r.on.mouseup({ target: side.children[1] });
+  var r = rib(h), side = at(h, L.left(-2));   // slot -2: Applications
+  r.on.mousedown({ target: side.children[1] }); r.on.mouseup({ target: side.children[1] }); L.settle();
   assert.strictEqual(focused(h), "APPLICATIONS");
   assert.deepStrictEqual(h.opened, []);
   r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
   assert.deepStrictEqual(h.opened, ["applications"]);
   r.on.mousedown({ target: cards(h)[1] }); r.on.mouseup({ target: cards(h)[2] });   // slid off: nothing
   assert.strictEqual(focused(h), "APPLICATIONS");
+});
+
+test("finger drag: the cards follow, the focus shifts past half a card, release settles; a short move is a tap", function () {
+  var L = load(), h = host();
+  L.impl.mount(h.ctx);
+  var r = rib(h), centre = at(h, "283px");
+  r.on.mousedown({ target: centre, clientX: 400 });
+  r.on.mousemove({ target: centre, clientX: 340 });   // 60 px left: 0.375 of a card
+  var x = parseInt(centre.style.left, 10);
+  assert.ok(x < 283 && x > parseInt(L.left(-1), 10), "follows the finger: " + x);
+  assert.strictEqual(focused(h), "?", "no card exactly centred mid-drag");
+  r.on.mousemove({ target: centre, clientX: 220 });   // 180 px left: 1.125 cards
+  r.on.mouseup({ target: centre }); L.settle();
+  assert.strictEqual(focused(h), "NAVIGATION");
+  assert.deepStrictEqual(h.opened, [], "a drag never opens");
+  r.on.mousedown({ target: centre, clientX: 300 }); r.on.mousemove({ target: centre, clientX: 600 }); r.on.mouseup({ target: centre }); L.settle();
+  assert.strictEqual(focused(h), "ENTERTAINMENT", "300 px right: two cards back");
+  var mid = at(h, "283px");
+  r.on.mousedown({ target: mid, clientX: 400 }); r.on.mousemove({ target: mid, clientX: 405 }); r.on.mouseup({ target: mid }); L.settle();
+  assert.deepStrictEqual(h.opened, ["entertainment"], "5 px is a tap");
 });
 
 test("line widgets sit on their coin card nearest the centre, follow availability and unmount", function () {
@@ -154,10 +210,10 @@ test("line widgets sit on their coin card nearest the centre, follow availabilit
   assert.strictEqual(m.shape, "line");
   assert.strictEqual(m.shown, 1);
   assert.strictEqual(title(m.el.parentNode.parentNode), "ENTERTAINMENT");
-  assert.strictEqual(m.el.parentNode.parentNode.style.left, Math.round(400 - 184 - 117.5) + "px");
+  assert.strictEqual(m.el.parentNode.parentNode.style.left, L.left(-1));
   assert.strictEqual(m.el.parentNode.style.display, "block");
-  L.impl.key("ccw"); L.impl.key("ccw");   // Entertainment at slot +1, its duplicate at -4 does not exist
-  assert.strictEqual(m.el.parentNode.parentNode.style.left, Math.round(400 + 184 - 117.5) + "px");
+  L.impl.key("ccw"); L.impl.key("ccw");   // Entertainment at slot +1, its duplicate at -4 is further out
+  assert.strictEqual(m.el.parentNode.parentNode.style.left, L.left(1));
   m.avail = false; m.fns.forEach(function (f) { f(false); });
   assert.strictEqual(m.el.style.display, "none");
   m.fns.forEach(function (f) { f(true); });
@@ -186,8 +242,9 @@ test("home event: a late widget binds, a disabled one is dropped", function () {
 test("no palette: a neutral frame, no throw", function () {
   var L = load(), h = host();
   h.ctx.palette = null;
+  paints.length = 0;
   L.impl.mount(h.ctx);
-  assert.strictEqual(at(h, "283px").style.borderColor, "#FFFFFF");
+  assert.ok(paints.indexOf("strokeStyle=#FFFFFF") >= 0);
 });
 
 var failed = 0;

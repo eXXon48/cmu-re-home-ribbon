@@ -1,17 +1,29 @@
 /* Home layout "Card ribbon": the five main-menu entries as cards in a horizontal wrap-around
  * ribbon, as in the approved browser demo. ES5 for the Opera 12 (Presto) HMI browser.
  *
- * Seven card elements sit in seven slots, from three left of the focused card to three right.
- * A knob step moves every card one slot by CSS transitions (left, scale transform, opacity); the
- * card leaving at one end jumps unseen (opacity 0) to the other end and takes the next entry.
+ * Nine card elements sit in nine slots, from four left of the focused card to four right; the outer
+ * slots are hidden. Side cards are turned about their vertical axis, more so the further out they sit.
+ * Presto has no 3D transforms, so the turn is projected here: one canvas under the cards draws each
+ * card face as its perspective trapezoid, and the card content (DOM, with the live widgets) is scaled
+ * to that trapezoid's width and mean height.
+ * A knob step or a finger drag moves the cards by a timer animation over a continuous slot position;
+ * the card leaving at one end jumps unseen (opacity 0) to the other end and takes the next entry.
  * Card text is laid out once per entry change, never per frame.
  */
 (function () {
   var KEY = "cmu-re-home-ribbon/ribbon";
   // demo geometry (tuned on a 680 px wide copy, scaled by 800 / 680): card 235 x 294 at the
-  // centre, 200 px between cards, centre y 230 on the screen = 198 in the layout root (screen y 32)
-  var W = 235, H = 294, GAP = 200, CY = 198, SLOTS = 7, MID = 3;
-  var EASE = "250ms ease-out";
+  // centre, centre y 230 on the screen = 198 in the layout root (screen y 32)
+  var W = 235, H = 294, CY = 198, SLOTS = 9, MID = 4, RADIUS = 14;
+  // per slot distance 0..4 (interpolated in between): card centre offset from the screen centre,
+  // size, turn about the vertical axis in degrees, opacity. Three turned cards per side, more
+  // edge-on the further out; slot 4 is the hidden wrap slot. The offsets keep the projected cards apart.
+  var OFFSET = [0, 196, 306, 362, 400], SCALE = [1, 0.85, 0.75, 0.7, 0.7], ANGLE = [0, 50, 68, 84, 88], OPACITY = [1, 0.9, 0.7, 0.5, 0];
+  var PERSPECTIVE = 700;   // eye distance in px: the outer edge of a turned card comes nearer and grows
+  var DRAG_PX = 160, TAP_PX = 10;   // finger travel per card; less than TAP_PX is a tap
+  // a knob step is animated by a timer writing static transforms frame by frame: Presto paints a
+  // CSS transition of these transforms as an empty (black) screen until it ends
+  var STEP_MS = 400, FRAME_MS = 16;
 
   // Tabler Icons (MIT), outline paths: the demo's map-2, music, phone, apps and settings icons
   var ICONS = {
@@ -34,16 +46,24 @@
       'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[id] || "") + "</svg>";
   }
 
-  // where a card at signed slot distance d sits: the demo's formulas
-  function place(d) {
-    var ad = Math.abs(d);
-    return {
-      x: 400 + d * GAP * (1 - Math.min(ad, 2) * 0.08),
-      scale: Math.max(0.55, 1 - ad * 0.25),
-      opacity: Math.max(0, Math.round((1 - ad * 0.35) * 100) / 100),
-      z: 10 - ad * 2,
-      lines: ad < 1.2
-    };
+  // where a card at a signed, possibly fractional slot distance u sits
+  function place(u) {
+    var a = Math.min(Math.abs(u), 4), i = Math.min(Math.floor(a), 3), t = a - i, side = u < 0 ? -1 : 1;
+    function at(tab) { return tab[i] + (tab[i + 1] - tab[i]) * t; }
+    return { x: 400 + side * at(OFFSET), scale: at(SCALE), angle: side * at(ANGLE), opacity: at(OPACITY),
+      z: 10 - Math.round(a) * 2, lines: a < 1.2 };
+  }
+  // the card's left and right edge on screen (x, height): a card of that size turned by p.angle
+  // about its vertical centre line, in perspective. A side card's outer edge comes nearer.
+  function project(p) {
+    var w = W / 2 * p.scale, th = p.angle * Math.PI / 180, q = {};
+    function edge(e) {
+      var f = PERSPECTIVE / (PERSPECTIVE - e * w * Math.sin(th));
+      return { x: p.x + e * w * Math.cos(th) * f, h: H * p.scale * f };
+    }
+    var l = edge(-1), r = edge(1);
+    q.xl = l.x; q.hl = l.h; q.xr = r.x; q.hr = r.h;
+    return q;
   }
   function wrap(i, n) { return ((i % n) + n) % n; }
 
@@ -69,46 +89,125 @@
     if (w > W - 16) c.title.style.fontSize = Math.floor(24 * (W - 16) / w) + "px";
   }
 
-  function paintCard(v, c, d, animate) {
-    var p = place(d), s = c.box.style, on = d === 0;
-    s.OTransition = animate ? "left " + EASE + ", -o-transform " + EASE + ", opacity " + EASE : "none";
-    s.transition = animate ? "left " + EASE + ", transform " + EASE + ", opacity " + EASE : "none";
-    s.left = Math.round(p.x - W / 2) + "px";
-    s.OTransform = s.transform = "scale(" + p.scale + ")";
-    s.opacity = p.opacity;
+  function r3(n) { return Math.round(n * 1000) / 1000; }
+  // put card c at slot distance u: its content scaled to the projected face
+  function apply(c, u) {
+    var p = place(u), q = project(p), s = c.box.style;
+    s.left = Math.round((q.xl + q.xr) / 2 - W / 2) + "px";
+    s.OTransform = s.transform = "scale(" + r3((q.xr - q.xl) / W) + ", " + r3((q.hl + q.hr) / 2 / H) + ")";
+    s.opacity = r3(p.opacity);
     s.zIndex = p.z;
-    s.background = on ? "#202026" : "#1A1A1E";
-    s.borderColor = on ? v.pal.focus : "#2E2E33";
-    s.boxShadow = on ? "0 0 16px 2px " + v.pal.glow : "none";
-    s.color = on ? "#FFFFFF" : "#DDDDDD";
-    c.lines.style.display = p.lines ? "block" : "none";
-    c.d = d;
+    c.u = u; c.p = p; c.q = q;
   }
 
-  // lay the cards out around the focused entry; the card that changes ends jumps without a transition
-  function paint(v, animate) {
+  // a closed polygon with rounded corners (Presto's arcTo draws wrong arcs: quadratic corners instead)
+  function roundedPath(g, pts, r) {
+    function toward(a, b) {   // the point r from a toward b
+      var dx = b[0] - a[0], dy = b[1] - a[1], l = Math.sqrt(dx * dx + dy * dy) || 1;
+      return [a[0] + dx * r / l, a[1] + dy * r / l];
+    }
+    var n = pts.length, i, p, s0 = toward(pts[0], pts[1]);
+    g.beginPath();
+    g.moveTo(s0[0], s0[1]);
+    for (i = 1; i <= n; i++) {
+      p = pts[i % n];
+      var a = toward(p, pts[i - 1]), b = toward(p, pts[(i + 1) % n]);
+      g.lineTo(a[0], a[1]);
+      g.quadraticCurveTo(p[0], p[1], b[0], b[1]);
+    }
+    g.closePath();
+  }
+
+  // the faces, back to front, on the canvas under the cards; the one nearest the centre is lit
+  function drawFaces(v) {
+    var g = v.g, list = v.slots.slice(0), k, c, q, r, t, b;
+    g.clearRect(0, 0, 800, 452);
+    list.sort(function (a, b) { return a.p.z - b.p.z; });
+    for (k = 0; k < list.length; k++) {
+      c = list[k]; q = c.q;
+      if (c.p.opacity <= 0) continue;
+      var on = Math.abs(c.u) < 0.5, lt = CY - q.hl / 2, lb = CY + q.hl / 2, rt = CY - q.hr / 2, rb = CY + q.hr / 2;
+      r = Math.min(RADIUS * c.p.scale, (q.xr - q.xl) / 2);
+      g.save();
+      g.globalAlpha = c.p.opacity;
+      roundedPath(g, [[q.xl, lt], [q.xr, rt], [q.xr, rb], [q.xl, lb]], r);
+      if (on) { g.shadowColor = v.pal.glow; g.shadowBlur = 16; }
+      g.fillStyle = on ? "#202026" : "#1A1A1E";
+      g.fill();
+      g.shadowBlur = 0;
+      g.lineWidth = 1;
+      g.strokeStyle = on ? v.pal.focus : "#2E2E33";
+      g.stroke();
+      g.restore();
+      c.box.style.color = on ? "#FFFFFF" : "#DDDDDD";
+    }
+  }
+
+  // one animation frame for every moving card; a new step mid-way starts from where the cards are
+  function frame(v) {
+    var t = Math.min(1, (Date.now() - v.t0) / STEP_MS), e = 1 - (1 - t) * (1 - t) * (1 - t), k, c;   // ease-out
+    for (k = 0; k < SLOTS; k++) {
+      c = v.slots[k];
+      if (c.to === null) continue;
+      apply(c, t < 1 ? c.from + (c.to - c.from) * e : c.to);
+      if (t >= 1) c.to = null;
+    }
+    drawFaces(v);
+    v.timer = t < 1 ? setTimeout(function () { frame(v); }, FRAME_MS) : null;
+  }
+  function stop(v) {
+    clearTimeout(v.timer);
+    v.timer = null;
+    for (var k = 0; k < SLOTS; k++) v.slots[k].to = null;
+  }
+
+  // entries, slot numbers, line rows and dots after the focus changed
+  function relabel(v) {
     var n = v.ctx.coins.length, k, c;
     for (k = 0; k < SLOTS; k++) {
       c = v.slots[k];
-      var d = k - MID;
-      var jump = !animate || c.d === undefined || Math.abs(d - c.d) > 1;
-      fill(v, c, wrap(focus + d, n));
-      paintCard(v, c, d, !jump);
+      c.d = k - MID;
+      fill(v, c, wrap(focus + c.d, n));
+      c.lines.style.display = place(c.d).lines ? "block" : "none";
     }
     for (k = 0; k < v.dots.length; k++) v.dots[k].style.background = k === focus ? v.pal.focus : "#444444";
     placeWidgets(v);
   }
 
-  function move(step) {
-    var v = view, n = v.ctx.coins.length;
-    while (step) {
-      var one = step > 0 ? 1 : -1;
-      // the card at the trailing end goes to the leading end
-      if (one > 0) v.slots.push(v.slots.shift()); else v.slots.unshift(v.slots.pop());
-      focus = wrap(focus + one, n);
-      step -= one;
+  // lay the cards out around the focused entry, animated from where they are; a card that changes
+  // ends (it moved more than one slot) jumps
+  function paint(v, animate) {
+    var k, c;
+    relabel(v);
+    for (k = 0; k < SLOTS; k++) {
+      c = v.slots[k];
+      if (animate && c.u !== undefined && Math.abs(c.d - c.u) <= 1.5) { c.from = c.u; c.to = c.d; }
+      else { c.to = null; apply(c, c.d); }
     }
+    if (animate) { v.t0 = Date.now(); if (!v.timer) frame(v); } else drawFaces(v);
+  }
+
+  // shift the focus one entry: the card at the trailing end goes to the leading end
+  function shift(v, one) {
+    if (one > 0) v.slots.push(v.slots.shift()); else v.slots.unshift(v.slots.pop());
+    focus = wrap(focus + one, v.ctx.coins.length);
+  }
+  function move(step) {
+    var v = view;
+    for (; step; step -= step > 0 ? 1 : -1) shift(v, step > 0 ? 1 : -1);
     paint(v, true);
+  }
+
+  // a finger drag: the cards follow it; past half a card the focus shifts; release settles on a slot
+  function dragTo(v, x) {
+    var dr = v.drag, dx = x - dr.x0, total, k;
+    if (!dr.moved && Math.abs(dx) < TAP_PX) return;
+    if (!dr.moved) { dr.moved = true; stop(v); }
+    total = -dx / DRAG_PX;
+    while (total - dr.done > 0.5) { shift(v, 1); dr.done++; relabel(v); }
+    while (total - dr.done < -0.5) { shift(v, -1); dr.done--; relabel(v); }
+    for (k = 0; k < SLOTS; k++) apply(v.slots[k], v.slots[k].d - (total - dr.done));
+    drawFaces(v);
   }
 
   // one line widget per entry; its element sits on the card that shows the entry nearest the centre
@@ -161,9 +260,9 @@
       var v = { ctx: ctx, pal: ctx.palette || { focus: "#FFFFFF", glow: "#808080" }, slots: [], dots: [], widgets: [], down: null };
       v.root = el(ctx.root, "position:absolute; left:0px; top:0px; width:800px; height:452px; overflow:hidden; font-family:sans-serif");
       for (var k = 0; k < SLOTS; k++) {
-        var box = el(v.root, "position:absolute; top:" + (CY - H / 2) + "px; width:" + (W - 2) + "px; height:" + (H - 2) + "px; " +
-          "border:1px solid #2E2E33; border-radius:14px; overflow:hidden; background:#1A1A1E; color:#DDDDDD");
-        var c = { box: box, entry: -1 };
+        var box = el(v.root, "position:absolute; top:" + (CY - H / 2) + "px; width:" + W + "px; height:" + H + "px; " +
+          "overflow:hidden; color:#DDDDDD");   // the face is drawn on the canvas
+        var c = { box: box, entry: -1, to: null };
         box.rbCard = c;
         c.icon = el(box, "position:absolute; left:0px; width:" + (W - 2) + "px; top:33px; height:75px; text-align:center; line-height:0px");
         var t = el(box, "position:absolute; left:0px; width:" + (W - 2) + "px; top:141px; text-align:center; white-space:nowrap; font-weight:500");
@@ -177,17 +276,26 @@
       for (var i = 0; i < ctx.coins.length; i++) {
         v.dots.push(el(dotRow, "display:inline-block; width:6px; height:6px; margin:0px 4px; border-radius:3px; background:#444444"));
       }
+      var cv = document.createElement("canvas");
+      cv.width = 800; cv.height = 452;
+      cv.style.cssText = "position:absolute; left:0px; top:0px; width:800px; height:452px; z-index:0";
+      v.root.appendChild(cv);
+      v.g = cv.getContext("2d");
       view = v;
       if (focus >= ctx.coins.length) focus = 0;
       paint(v, false);
-      v.onDown = function (e) { v.down = tapTarget(e.target); };
+      v.onDown = function (e) { v.down = tapTarget(e.target); v.drag = { x0: e.clientX || 0, done: 0, moved: false }; };
+      v.onMove = function (e) { if (v.drag) dragTo(v, e.clientX || 0); };
       v.onUp = function (e) {
-        var c = tapTarget(e.target);
+        var dr = v.drag, c = tapTarget(e.target);
+        v.drag = null;
+        if (dr && dr.moved) { v.down = null; paint(v, true); return; }
         if (!c || c !== v.down) return;
         v.down = null;
         if (c.d === 0) v.ctx.coins[focus].open(); else move(c.d);
       };
       v.root.addEventListener("mousedown", v.onDown, false);
+      v.root.addEventListener("mousemove", v.onMove, false);
       v.root.addEventListener("mouseup", v.onUp, false);
       syncWidgets(v);
     },
@@ -205,9 +313,11 @@
       var v = view, i;
       view = null;
       if (!v) return;
+      stop(v);
       for (i = 0; i < v.widgets.length; i++) if (v.widgets[i]) { v.widgets[i].handle.hide(); v.widgets[i].handle.unmount(); }
       v.widgets = [];
       v.root.removeEventListener("mousedown", v.onDown, false);
+      v.root.removeEventListener("mousemove", v.onMove, false);
       v.root.removeEventListener("mouseup", v.onUp, false);
       if (v.root.parentNode) v.root.parentNode.removeChild(v.root);
     }
@@ -217,5 +327,5 @@
   RevisedHMI.on("home", function () { if (view) syncWidgets(view); });
 
   // for the unit test
-  if (typeof module !== "undefined") module.exports = { place: place, wrap: wrap };
+  if (typeof module !== "undefined") module.exports = { place: place, project: project, wrap: wrap };
 })();

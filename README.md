@@ -2,8 +2,8 @@
 
 A Home screen layout for the Mazda Connect CMU150 head unit with the Revised skin. The five
 main-menu entries become cards in a horizontal wrap-around ribbon: the focused card sits in the
-centre at full size with the accent frame, its neighbours are smaller and dimmer, and page dots
-show where you are.
+centre at full size with the accent frame, three cards on each side are turned away in perspective,
+more so the further out they sit, and page dots show where you are.
 
 Requires the Revised skin with `revised-home` 2 or later. Only one Home layout can be installed at
 a time; removing it brings the drum back.
@@ -15,6 +15,7 @@ a time; removing it brings the drum back.
 | Knob turn, tilt left or right | Move the focus to the previous or next card (wraps around) |
 | Knob press | Open the focused entry |
 | Tilt up | Move the focus to the status bar |
+| Drag left or right | Scroll the cards; release settles on the nearest card |
 | Tap a side card | Bring it to the centre |
 | Tap the centre card | Open it |
 
