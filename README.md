@@ -16,8 +16,14 @@ a time; removing it brings the drum back.
 | Knob press | Open the focused entry |
 | Tilt up | Move the focus to the status bar |
 | Drag left or right | Scroll the cards; release settles on the nearest card |
-| Tap a side card | Bring it to the centre |
+| Swipe fast | The cards roll on past where the finger let go, up to three more (Kinetic scrolling) |
+| Tap a side card | Bring it to the centre, then open it |
 | Tap the centre card | Open it |
+
+## Settings
+
+In the Store, on the package page, **Configuration**: **Kinetic scrolling** (on by default). Off, a
+swipe settles on the nearest card however fast it was.
 
 ## Live data on the cards
 

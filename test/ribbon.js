@@ -46,7 +46,8 @@ function load() {
   var X = ctx.module.exports;
   return { impl: wrapped, project: X.project, place: X.place, clock: clock, tick: tick, settle: settle,
     left: function (u) { var q = X.project(X.place(u)); return Math.round((q.xl + q.xr) / 2 - 235 / 2) + "px"; },
-    home: function () { homeFns.forEach(function (f) { f({}); }); }, };
+    home: function () { homeFns.forEach(function (f) { f({}); }); },
+    settings: function (o) { ctx.RevisedRibbonSettings(o); } };
 }
 
 // a host: five coins, widgets with a "line" shape, mounts recorded
@@ -192,6 +193,22 @@ test("tap two cards away: the card rolls to the centre, it does not jump", funct
   L.clock.hold = false; L.settle();
   assert.strictEqual(side.style.left, "283px");
   assert.deepStrictEqual(h.opened, ["applications"]);
+});
+
+test("settings: settings.js is loaded on mount and on Home; Kinetic scrolling off stops the fling", function () {
+  var L = load(), h = host();
+  L.impl.mount(h.ctx);
+  function src() { return rib(h).children.filter(function (e) { return e.tagName === "script"; }).map(function (e) { return e.src; }); }
+  assert.deepStrictEqual(src(), ["settings.js?1"]);
+  L.home();
+  assert.deepStrictEqual(src(), ["settings.js?2"], "loaded again, the old script removed");
+  L.settings({ fling: false });
+  var r = rib(h), c = at(h, "283px");
+  r.on.mousedown({ target: c, clientX: 500 });
+  L.clock.now += 16; r.on.mousemove({ target: c, clientX: 420 });
+  L.clock.now += 16; r.on.mousemove({ target: c, clientX: 340 });
+  L.clock.now += 16; r.on.mouseup({ target: c }); L.settle();
+  assert.strictEqual(focused(h), "NAVIGATION", "a fast swipe settles on the nearest card");
 });
 
 test("finger drag: the cards follow, the focus shifts past half a card, release settles; a short move is a tap", function () {

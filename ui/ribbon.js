@@ -215,9 +215,20 @@
     drawFaces(v);
   }
 
-  // the finger let go: settle on the nearest card, or roll on with the swipe's speed
+  // ---- settings: ui/settings.js, rendered by the Store from ui/settings.js.tpl, loaded again on
+  // every mount and every Home event; without it (the SDK preview has no Store) the defaults stay ----
+  var flingOn = true, loads = 0;
+  window.RevisedRibbonSettings = function (o) { flingOn = !(o && o.fling === false); };
+  function loadSettings(v) {
+    if (v.script && v.script.parentNode) v.script.parentNode.removeChild(v.script);
+    v.script = document.createElement("script");   // a new element per load: Opera reads the file again for a new query
+    v.script.src = v.ctx.assets + "settings.js?" + (++loads);
+    v.root.appendChild(v.script);
+  }
+
+  // the finger let go: settle on the nearest card, or roll on with the swipe's speed (Kinetic scrolling)
   function fling(v, dr) {
-    var vx = Date.now() - dr.t > FLING_IDLE ? 0 : dr.vx;
+    var vx = !flingOn || Date.now() - dr.t > FLING_IDLE ? 0 : dr.vx;
     var more = Math.round(dr.total - vx * FLING_MS / DRAG_PX) - dr.done;
     more = Math.max(-FLING_MAX, Math.min(FLING_MAX, more));
     for (var k = more; k; k -= k > 0 ? 1 : -1) shift(v, k > 0 ? 1 : -1);
@@ -317,6 +328,7 @@
       v.root.addEventListener("mousemove", v.onMove, false);
       v.root.addEventListener("mouseup", v.onUp, false);
       syncWidgets(v);
+      loadSettings(v);
     },
     key: function (ev) {
       if (!view) return false;
@@ -344,7 +356,7 @@
   });
 
   // widgets register after their scripts load, and the SDK disables one that throws: re-bind
-  RevisedHMI.on("home", function () { if (view) syncWidgets(view); });
+  RevisedHMI.on("home", function () { if (view) { syncWidgets(view); loadSettings(view); } });
 
   // for the unit test
   if (typeof module !== "undefined") module.exports = { place: place, project: project, wrap: wrap };

@@ -1,0 +1,1 @@
+RevisedRibbonSettings({ fling: {{ fling }} });
