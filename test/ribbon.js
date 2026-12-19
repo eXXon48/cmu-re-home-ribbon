@@ -214,6 +214,28 @@ test("finger drag: the cards follow, the focus shifts past half a card, release 
   assert.deepStrictEqual(h.opened, ["entertainment"], "5 px is a tap");
 });
 
+test("fling: a fast swipe rolls on past where the finger let go; a slow one settles", function () {
+  var L = load(), h = host();
+  L.impl.mount(h.ctx);
+  var r = rib(h), c = at(h, "283px");
+  r.on.mousedown({ target: c, clientX: 500 });
+  L.clock.now += 16; r.on.mousemove({ target: c, clientX: 420 });
+  L.clock.now += 16; r.on.mousemove({ target: c, clientX: 340 });   // 5 px/ms, one card dragged
+  L.clock.now += 16; r.on.mouseup({ target: c }); L.settle();
+  assert.strictEqual(focused(h), "ENTERTAINMENT", "rolled on three more cards");
+  assert.deepStrictEqual(h.opened, [], "a fling never opens");
+  r.on.mousedown({ target: c, clientX: 500 });
+  L.clock.now += 400; r.on.mousemove({ target: c, clientX: 420 });
+  L.clock.now += 400; r.on.mousemove({ target: c, clientX: 340 });   // slow: 0.2 px/ms
+  L.clock.now += 16; r.on.mouseup({ target: c }); L.settle();
+  assert.strictEqual(focused(h), "COMMUNICATION", "slow: one card");
+  r.on.mousedown({ target: c, clientX: 500 });
+  L.clock.now += 16; r.on.mousemove({ target: c, clientX: 420 });
+  L.clock.now += 16; r.on.mousemove({ target: c, clientX: 340 });
+  L.clock.now += 300; r.on.mouseup({ target: c }); L.settle();   // the finger stopped before it let go
+  assert.strictEqual(focused(h), "NAVIGATION", "stopped: no fling");
+});
+
 test("line widgets sit on their coin card nearest the centre, follow availability and unmount", function () {
   var L = load(), h = host([
     { key: "p/np", coin: "entertainment", sizes: ["tall", "line"] },

@@ -21,9 +21,12 @@
   var OFFSET = [0, 196, 306, 362, 400], SCALE = [1, 0.85, 0.75, 0.7, 0.7], ANGLE = [0, 50, 68, 84, 88], OPACITY = [1, 0.9, 0.7, 0.5, 0];
   var PERSPECTIVE = 700;   // eye distance in px: the outer edge of a turned card comes nearer and grows
   var DRAG_PX = 160, TAP_PX = 10;   // finger travel per card; less than TAP_PX is a tap
+  // a swipe let go at speed rolls on: the finger's speed over FLING_MS more, up to FLING_MAX cards;
+  // a finger that rested FLING_IDLE ms before it let go does not fling
+  var FLING_MS = 100, FLING_MAX = 3, FLING_IDLE = 100;
   // a knob step is animated by a timer writing static transforms frame by frame: Presto paints a
   // CSS transition of these transforms as an empty (black) screen until it ends
-  var STEP_MS = 400, FRAME_MS = 16;
+  var STEP_MS = 400, FRAME_MS = 16, STEP_MORE_MS = 120;   // each slot past the first adds STEP_MORE_MS
 
   // Tabler Icons (MIT), outline paths: the demo's map-2, music, phone, apps and settings icons
   var ICONS = {
@@ -145,7 +148,7 @@
 
   // one animation frame for every moving card; a new step mid-way starts from where the cards are
   function frame(v) {
-    var t = Math.min(1, (Date.now() - v.t0) / STEP_MS), e = 1 - (1 - t) * (1 - t) * (1 - t), k, c;   // ease-out
+    var t = Math.min(1, (Date.now() - v.t0) / v.dur), e = 1 - (1 - t) * (1 - t) * (1 - t), k, c;   // ease-out
     for (k = 0; k < SLOTS; k++) {
       c = v.slots[k];
       if (c.to === null) continue;
@@ -184,7 +187,8 @@
       if (animate && c.u !== undefined && Math.abs(c.d - c.u) <= animate + 0.5) { c.from = c.u; c.to = c.d; }
       else { c.to = null; apply(c, c.d); }
     }
-    if (animate) { v.t0 = Date.now(); if (!v.timer) frame(v); } else drawFaces(v);
+    if (animate) { v.t0 = Date.now(); v.dur = STEP_MS + STEP_MORE_MS * (Math.ceil(animate) - 1); if (!v.timer) frame(v); }
+    else drawFaces(v);
   }
 
   // shift the focus one entry: the card at the trailing end goes to the leading end
@@ -200,14 +204,24 @@
 
   // a finger drag: the cards follow it; past half a card the focus shifts; release settles on a slot
   function dragTo(v, x) {
-    var dr = v.drag, dx = x - dr.x0, total, k;
+    var dr = v.drag, dx = x - dr.x0, total, k, now = Date.now();
+    if (now > dr.t) { dr.vx = (x - dr.x) / (now - dr.t); dr.x = x; dr.t = now; }
     if (!dr.moved && Math.abs(dx) < TAP_PX) return;
     if (!dr.moved) { dr.moved = true; stop(v); }
-    total = -dx / DRAG_PX;
+    total = dr.total = -dx / DRAG_PX;
     while (total - dr.done > 0.5) { shift(v, 1); dr.done++; relabel(v); }
     while (total - dr.done < -0.5) { shift(v, -1); dr.done--; relabel(v); }
     for (k = 0; k < SLOTS; k++) apply(v.slots[k], v.slots[k].d - (total - dr.done));
     drawFaces(v);
+  }
+
+  // the finger let go: settle on the nearest card, or roll on with the swipe's speed
+  function fling(v, dr) {
+    var vx = Date.now() - dr.t > FLING_IDLE ? 0 : dr.vx;
+    var more = Math.round(dr.total - vx * FLING_MS / DRAG_PX) - dr.done;
+    more = Math.max(-FLING_MAX, Math.min(FLING_MAX, more));
+    for (var k = more; k; k -= k > 0 ? 1 : -1) shift(v, k > 0 ? 1 : -1);
+    paint(v, Math.abs(more) + 0.5);
   }
 
   // one line widget per entry; its element sits on the card that shows the entry nearest the centre
@@ -284,12 +298,12 @@
       view = v;
       if (focus >= ctx.coins.length) focus = 0;
       paint(v, false);
-      v.onDown = function (e) { v.down = tapTarget(e.target); v.drag = { x0: e.clientX || 0, done: 0, moved: false }; };
+      v.onDown = function (e) { v.down = tapTarget(e.target); v.drag = { x0: e.clientX || 0, done: 0, moved: false, total: 0, x: e.clientX || 0, t: Date.now(), vx: 0 }; };
       v.onMove = function (e) { if (v.drag) dragTo(v, e.clientX || 0); };
       v.onUp = function (e) {
         var dr = v.drag, c = tapTarget(e.target);
         v.drag = null;
-        if (dr && dr.moved) { v.down = null; paint(v, 1); return; }
+        if (dr && dr.moved) { v.down = null; fling(v, dr); return; }
         if (!c || c !== v.down) return;
         v.down = null;
         if (c.d === 0) { v.ctx.coins[focus].open(); return; }
@@ -297,7 +311,7 @@
         clearTimeout(v.openT);
         move(c.d);
         var f = focus;
-        v.openT = setTimeout(function () { if (view === v) v.ctx.coins[f].open(); }, STEP_MS + 100);
+        v.openT = setTimeout(function () { if (view === v) v.ctx.coins[f].open(); }, v.dur + 100);
       };
       v.root.addEventListener("mousedown", v.onDown, false);
       v.root.addEventListener("mousemove", v.onMove, false);
