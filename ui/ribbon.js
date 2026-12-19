@@ -309,7 +309,7 @@
       view = v;
       if (focus >= ctx.coins.length) focus = 0;
       paint(v, false);
-      v.onDown = function (e) { v.down = tapTarget(e.target); v.drag = { x0: e.clientX || 0, done: 0, moved: false, total: 0, x: e.clientX || 0, t: Date.now(), vx: 0 }; };
+      v.onDown = function (e) { clearTimeout(v.openT); v.down = tapTarget(e.target); v.drag = { x0: e.clientX || 0, done: 0, moved: false, total: 0, x: e.clientX || 0, t: Date.now(), vx: 0 }; };
       v.onMove = function (e) { if (v.drag) dragTo(v, e.clientX || 0); };
       v.onUp = function (e) {
         var dr = v.drag, c = tapTarget(e.target);
@@ -332,6 +332,7 @@
     },
     key: function (ev) {
       if (!view) return false;
+      clearTimeout(view.openT); // the focus may move: a tap's pending open is dropped
       switch (ev) {
         case "cw": case "rightStart": move(1); return true;
         case "ccw": case "leftStart": move(-1); return true;

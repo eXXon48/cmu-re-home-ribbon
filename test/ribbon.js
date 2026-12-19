@@ -182,6 +182,23 @@ test("tap: a side card rolls to the centre, then opens; the centre card opens at
   assert.strictEqual(focused(h), "APPLICATIONS");
 });
 
+test("a knob turn or a new touch during the roll cancels the open", function () {
+  var L = load(), h = host();
+  L.impl.mount(h.ctx);
+  var r = rib(h), side = at(h, L.left(-2));
+  L.clock.hold = true;
+  r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
+  L.impl.key("cw");
+  L.clock.hold = false; L.settle();
+  assert.deepStrictEqual(h.opened, [], "the focus moved on: nothing opens");
+  side = at(h, L.left(-2));
+  L.clock.hold = true;
+  r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
+  r.on.mousedown({ target: side });
+  L.clock.hold = false; L.settle();
+  assert.deepStrictEqual(h.opened, []);
+});
+
 test("tap two cards away: the card rolls to the centre, it does not jump", function () {
   var L = load(), h = host();
   L.impl.mount(h.ctx);
