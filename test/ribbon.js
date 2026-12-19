@@ -171,14 +171,27 @@ test("tap: a side card rolls to the centre, then opens; the centre card opens at
   var r = rib(h), side = at(h, L.left(-2));   // slot -2: Applications
   L.clock.hold = true;
   r.on.mousedown({ target: side.children[1] }); r.on.mouseup({ target: side.children[1] });
-  assert.strictEqual(focused(h), "APPLICATIONS");
   assert.deepStrictEqual(h.opened, [], "not before the card is in the centre");
   L.clock.hold = false; L.settle();
+  assert.strictEqual(focused(h), "APPLICATIONS");
   assert.deepStrictEqual(h.opened, ["applications"]);
   r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
   assert.deepStrictEqual(h.opened, ["applications", "applications"]);
   r.on.mousedown({ target: cards(h)[1] }); r.on.mouseup({ target: cards(h)[2] });   // slid off: nothing
   assert.strictEqual(focused(h), "APPLICATIONS");
+});
+
+test("tap two cards away: the card rolls to the centre, it does not jump", function () {
+  var L = load(), h = host();
+  L.impl.mount(h.ctx);
+  var r = rib(h), side = at(h, L.left(-2)), next = at(h, L.left(-1));
+  L.clock.hold = true;
+  r.on.mousedown({ target: side }); r.on.mouseup({ target: side });
+  assert.strictEqual(side.style.left, L.left(-2), "starts where it was");
+  assert.strictEqual(next.style.left, L.left(-1), "so does the card between");
+  L.clock.hold = false; L.settle();
+  assert.strictEqual(side.style.left, "283px");
+  assert.deepStrictEqual(h.opened, ["applications"]);
 });
 
 test("finger drag: the cards follow, the focus shifts past half a card, release settles; a short move is a tap", function () {

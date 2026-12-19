@@ -174,14 +174,14 @@
     placeWidgets(v);
   }
 
-  // lay the cards out around the focused entry, animated from where they are; a card that changes
-  // ends (it moved more than one slot) jumps
+  // lay the cards out around the focused entry; with animate = the number of slots the focus moved,
+  // cards roll from where they are, and a card that changes ends (it moves further) jumps
   function paint(v, animate) {
     var k, c;
     relabel(v);
     for (k = 0; k < SLOTS; k++) {
       c = v.slots[k];
-      if (animate && c.u !== undefined && Math.abs(c.d - c.u) <= 1.5) { c.from = c.u; c.to = c.d; }
+      if (animate && c.u !== undefined && Math.abs(c.d - c.u) <= animate + 0.5) { c.from = c.u; c.to = c.d; }
       else { c.to = null; apply(c, c.d); }
     }
     if (animate) { v.t0 = Date.now(); if (!v.timer) frame(v); } else drawFaces(v);
@@ -193,9 +193,9 @@
     focus = wrap(focus + one, v.ctx.coins.length);
   }
   function move(step) {
-    var v = view;
+    var v = view, n = Math.abs(step);
     for (; step; step -= step > 0 ? 1 : -1) shift(v, step > 0 ? 1 : -1);
-    paint(v, true);
+    paint(v, n);
   }
 
   // a finger drag: the cards follow it; past half a card the focus shifts; release settles on a slot
@@ -289,7 +289,7 @@
       v.onUp = function (e) {
         var dr = v.drag, c = tapTarget(e.target);
         v.drag = null;
-        if (dr && dr.moved) { v.down = null; paint(v, true); return; }
+        if (dr && dr.moved) { v.down = null; paint(v, 1); return; }
         if (!c || c !== v.down) return;
         v.down = null;
         if (c.d === 0) { v.ctx.coins[focus].open(); return; }
